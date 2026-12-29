@@ -1,0 +1,11 @@
+# Every Chancellor of the Exchequer and when they served.
+# CONTAINS matters: some held it under a longer title, which an exact match would miss.
+SELECT ?person ?title ?start ?end ?record WHERE {
+  ?post :positionName ?title .
+  FILTER(CONTAINS(STR(?title), "Chancellor of the Exchequer"))
+  ?record :incumbencyHasPosition ?post ;
+          a :GovernmentIncumbency ;
+          :incumbencyHasPerson ?person ;
+          :incumbencyStartDate ?start .
+  OPTIONAL { ?record :incumbencyEndDate ?end }
+} ORDER BY ?start

@@ -14,6 +14,17 @@ behind each answer.
     python3 -m unittest
     python3 fetch.py            # new snapshot; takes several minutes
 
+## Web page
+    python3 app.py              # opens http://localhost:8765
+
+Type a question or a SPARQL query on the left and read the answer there. The right side shows each
+step as the engine performs it: how the question was read, the definitions, every record tested and
+why it did or didn't fit, and the rule that decided. Click any record to see its raw facts and compare
+it with Parliament's live service. For SPARQL, the right side counts the lookups actually made.
+
+"Report a problem" on any step, record or answer saves to `issues.json` on your computer, which git
+ignores. Nothing is sent anywhere unless you click "Post to GitHub", which opens a draft for you to review.
+
 ## Verdicts
 - SUPPORTED: a record says so.
 - CONTRADICTED: a rule plus records rule it out.

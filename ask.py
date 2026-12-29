@@ -13,7 +13,7 @@ Claims for check: mp, lord (sits in the House of Lords), pm, government (any gov
 post), office (any post or seat), party NAME, post NAME.
 Dates default to the snapshot date. Use a record ID instead of a name if a name is ambiguous.
 """
-import argparse, json, re, sys
+import argparse, functools, json, re, sys
 from collections import Counter, defaultdict
 from datetime import date
 from pathlib import Path
@@ -44,6 +44,27 @@ def record_uri(id):
     return f"https://members-api.parliament.uk/api/Members/{id}" if id.isdigit() else ID + id
 
 
+class Problem(SystemExit):
+    """A question that cannot be answered as asked. `people` lists candidates when a name is ambiguous."""
+    def __init__(self, message, people=()):
+        super().__init__(message)
+        self.message, self.people = message, list(people)
+
+
+class TracedGraph(Graph):
+    """A graph that can report every lookup made while a SPARQL query runs."""
+    watch = None               # called as watch(subject, predicate, object, fact or None)
+
+    def triples(self, pattern):
+        if self.watch is None:
+            yield from super().triples(pattern)
+            return
+        self.watch(*pattern, None)
+        for fact in super().triples(pattern):
+            self.watch(*pattern, fact)
+            yield fact
+
+
 class Rec:
     """One dated record: someone held something from start to end."""
     def __init__(self, id, cls, person, what, start, end, kind, seat=None):
@@ -72,7 +93,13 @@ class Data:
         if not f.exists():
             sys.exit("No snapshot yet. Run: python3 fetch.py")
         self.snapshot = (HERE / "data/snapshot_date.txt").read_text().strip()
-        self.g = g = Graph().parse(f, format="nt")
+        self.g = g = TracedGraph()
+        g.parse(f, format="nt")
+        self.origin = {}       # ontology statement -> the file it came from
+        for path in [HERE / "mapping.ttl", *sorted((HERE / "ontology").glob("*.ttl"))]:
+            for fact in Graph().parse(path):
+                g.add(fact)
+                self.origin.setdefault(fact, path.name)
         val = lambda s, p: g.value(s, S[p]) if s is not None else None
         day = lambda s, p: str(val(s, p))[:10] if val(s, p) else None
         self.names, self.label = defaultdict(set), {}
@@ -116,18 +143,19 @@ class Data:
         if len(hits) == 1:
             return hits[0]
         if not hits:
-            sys.exit(f"Nobody called '{name}' in the snapshot. It covers members of Parliament and ministers only.")
-        lines = [f"  {p}  {self.label[p]} (first record {min((r.start for r in self.by_person[p]), default='none')})"
-                 for p in hits[:15]]
-        sys.exit(f"'{name}' matches {len(hits)} people. Use an ID instead:\n" + "\n".join(lines))
+            raise Problem(f"Nobody called '{name}' in the snapshot. It covers members of Parliament and ministers only.")
+        people = [(p, self.label[p], min((r.start for r in self.by_person[p]), default="none")) for p in hits]
+        raise Problem(f"'{name}' matches {len(hits)} people. Use an ID instead:\n"
+                      + "\n".join(f"  {p}  {label} (first record {first})" for p, label, first in people[:15]), people)
 
 
 def is_pm(r):
     return r.kind == "government" and re.match(r"Prime Minister(,| and |$)", r.what) is not None
 
 
-def class_chain(cls):
-    """Shortest path from a live class to agency:Incumbency or GroupInclusion, naming each file used."""
+@functools.lru_cache(maxsize=None)
+def ontology_links():
+    """Every "is a kind of" and "is the same as" statement, with the file it comes from."""
     edges = defaultdict(list)
     for f in [HERE / "mapping.ttl", *sorted((HERE / "ontology").glob("*.ttl"))]:
         g = Graph().parse(f)
@@ -136,13 +164,20 @@ def class_chain(cls):
         for a, b in g.subject_objects(OWL.equivalentClass):
             edges[a].append((b, f.name))
             edges[b].append((a, f.name))
+    return edges
+
+
+@functools.lru_cache(maxsize=None)
+def class_chain(cls):
+    """Shortest path from a live class to agency:Incumbency or GroupInclusion, naming each file used."""
+    edges = ontology_links()
     goals = {URIRef(AGENCY + "Incumbency"), URIRef(AGENCY + "GroupInclusion")}
     queue, seen = [(S[cls], [])], {S[cls]}
     while queue:
         node, path = queue.pop(0)
         if node in goals:
             return path
-        for nxt, src in edges[node]:
+        for nxt, src in edges.get(node, []):
             if nxt not in seen:
                 seen.add(nxt)
                 queue.append((nxt, path + [(node, nxt, src)]))
@@ -153,21 +188,60 @@ def tidy(uri):
     return "/".join(str(uri).split("/")[-2:]).replace("schema/", "live:")
 
 
-def judge(d, person, claim, name, on):
-    """Return (verdict, reason, records, rule ids, warnings)."""
+def post_test(d, name):
+    """Match a post by part of its title. Shadow posts count only if asked for, or if no government post matches."""
+    q = name.lower()
+    if norm(name) in ("prime minister", "pm"):
+        return is_pm
+    has = lambda r, kinds: r.kind in kinds and q in r.what.lower()
+    kinds = ("government", "opposition")
+    if not re.search(r"shadow|opposition", q) and any(has(r, ("government",)) for r in d.recs):
+        kinds = ("government",)
+    return lambda r: has(r, kinds)
+
+
+CLAIMS = {"mp": ("is an MP", ["SeatIncumbency"]), "lord": ("sits in the House of Lords", ["SeatIncumbency"]),
+          "pm": ("is Prime Minister", ["GovernmentIncumbency"]), "government": ("holds a government post", ["GovernmentIncumbency"]),
+          "office": ("holds any seat or post", ["SeatIncumbency", "GovernmentIncumbency", "OppositionIncumbency"]),
+          "party": ("belongs to", ["PartyMembership"]), "post": ("is", ["GovernmentIncumbency", "OppositionIncumbency"])}
+
+
+def fit(r, test, on):
+    """Does this record support the claim on this date, and if not, why not?"""
+    if not test(r):
+        return False, "not the kind of record asked about"
+    if r.end and r.end < r.start:
+        return False, "impossible dates: it ends before it starts"
+    if r.start > on:
+        return False, f"starts later, on {r.start}"
+    if r.end and r.end < on:
+        return False, f"already ended, on {r.end}"
+    return True, "right kind of record, and the date falls inside it"
+
+
+def judge(d, person, claim, name, on, step=lambda *a, **k: None):
+    """Return (verdict, reason, records, rule ids, warnings).
+
+    `step(title, finding, **details)` is called as each stage happens, so an interface can show the working.
+    """
     if on > d.snapshot:
+        step("Check the date", f"{on} is after the snapshot was taken ({d.snapshot}), so nothing can be said.", ok=False)
         return "UNKNOWN", f"{on} is after the snapshot ({d.snapshot}).", [], [], []
-    mine = d.by_person[person]
     tests = {"mp": lambda r: r.kind == "mp", "lord": lambda r: r.kind == "lord", "pm": is_pm,
              "government": lambda r: r.kind == "government",
              "office": lambda r: r.kind != "party",
              "party": lambda r: r.kind == "party" and r.what.lower() == name.lower(),
-             "post": lambda r: r.kind in ("government", "opposition") and name.lower() in r.what.lower()}
-    test = tests[claim]
+             "post": post_test(d, name)}
+    test, (_, classes) = tests[claim], CLAIMS[claim]
     if claim in ("party", "post") and not any(test(r) for r in d.recs):
         opts = sorted({r.what for r in d.recs if r.kind == "party" and name.lower() in r.what.lower()})
-        sys.exit(f"No {claim} matching '{name}'." + (f" Did you mean: {', '.join(opts[:10])}?" if opts else ""))
-    yes = [r for r in mine if test(r) and r.touches(on)]
+        raise Problem(f"No {claim} matching '{name}'." + (f" Did you mean: {', '.join(opts[:10])}?" if opts else ""))
+    step("Look up the definition", "This tool's code picks the kind of record to search. The ontology defines that kind like this.", classes=classes)
+
+    mine = sorted(d.by_person[person], key=lambda r: r.start)
+    judged = [(r, *fit(r, test, on)) for r in mine]
+    yes = [r for r, ok, _ in judged if ok]
+    step("Test each of their records", f"{len(yes)} of {len(mine)} records fit the question on {on}.", records=judged, ok=bool(yes))
     others_party = [r for r in mine if r.kind == "party" and not test(r) and r.covers(on)] if claim == "party" else []
     if yes:
         warn = []
@@ -175,13 +249,22 @@ def judge(d, person, claim, name, on):
             warn.append("This is a start or end date, so it may be true for only part of the day.")
         if claim == "pm":
             clash = [r for r in d.recs if is_pm(r) and r.person != person and r.covers(on)]
+            step("Look for a conflict", f"{len(clash)} other people are recorded as Prime Minister that day.", rule="R3",
+                 ok=not clash, records=[(r, False, "conflicts with this answer") for r in clash])
             warn += [f"R3 conflict: {d.label[r.person]} is also recorded as {r}" for r in clash]
         if others_party:
+            step("Look for a conflict", "Another party is recorded for the same date, so the records disagree.", rule="R4", ok=False,
+                 records=[(r, False, "conflicts with the record above") for r in others_party])
             return ("UNKNOWN", "The records conflict: more than one party is recorded at once.",
                     yes + others_party, ["R4"], [])
         return "SUPPORTED", "A record says so.", yes, [], warn
+
+    # No record says yes. That alone is not a "no": a rule has to justify one.
     if claim in ("mp", "lord"):
         clash = [r for r in mine if r.kind == ("lord" if claim == "mp" else "mp") and r.covers(on)]
+        step("Try rule R1", "They sat in the other House that day, which rules this out." if clash
+             else "They were not in the other House that day, so this rule says nothing.", rule="R1", fired=bool(clash),
+             records=[(r, True, "puts them in the other House") for r in clash])
         if clash:
             return "CONTRADICTED", "They sat in the other House on that date.", clash, ["R1"], []
     if claim == "mp":
@@ -194,23 +277,48 @@ def judge(d, person, claim, name, on):
             held = sum(r.holds(on) for r in mps)
             past = sorted((r for r in mine if r.kind == "mp" and r.end and r.end < on), key=lambda r: r.end)
             if held == 0:
+                step("Try rule R5", f"All {SEATS} seats filled at the {election} election have ended and none is held: "
+                     "Parliament was dissolved.", rule="R5", fired=True)
                 return "CONTRADICTED", "Parliament was dissolved on that date, so there were no MPs.", [], ["R5"], []
+            step("Try rule R2", f"Checked every Commons seat since the {election} election: {held} held by other people, "
+                 f"{SEATS - held} vacant. That accounts for all {SEATS}.", rule="R2", fired=True,
+                 records=[(r, False, "their last Commons seat before this date") for r in past[-1:]])
             return ("CONTRADICTED", f"All {SEATS} seats are accounted for on that date ({held} held by other people, "
                     f"{SEATS - held} vacant).", past[-1:], ["R2"], [])
         if not election:
             why = f"No record found, and the list of MPs is not treated as complete before {SEATS_FROM}."
         else:
             why = f"No record found, but only {len(known)} of {SEATS} seats have a record since the {election} election."
+        step("Try rule R2", why, rule="R2", fired=False)
         return "UNKNOWN", why, [], [], []
     if claim == "pm":
         holder = [r for r in d.recs if is_pm(r) and r.covers(on)]
-        if len({r.person for r in holder}) == 1:
+        one = len({r.person for r in holder}) == 1
+        step("Try rule R3", f"{d.label[holder[0].person]} was Prime Minister that day, which rules this out." if one
+             else f"{len(holder)} Prime Ministers are recorded for that day, so this rule cannot be used.", rule="R3", fired=one,
+             records=[(r, True, "holds the post that day") for r in holder])
+        if one:
             return "CONTRADICTED", f"{d.label[holder[0].person]} held the post on that date.", holder, ["R3"], []
-    if others_party:
-        if len({r.what for r in others_party}) == 1:
+    if claim == "party":
+        one = len({r.what for r in others_party}) == 1
+        step("Try rule R4", "A different party is recorded that day, which rules this out." if one
+             else f"{len(others_party)} other parties are recorded that day, so this rule cannot be used.", rule="R4", fired=one,
+             records=[(r, True, "a different party that day") for r in others_party])
+        if one:
             return "CONTRADICTED", "A different party is recorded on that date.", others_party, ["R4"], []
-        return "UNKNOWN", "The records conflict: more than one party is recorded at once.", others_party, ["R4"], []
+        if others_party:
+            return "UNKNOWN", "The records conflict: more than one party is recorded at once.", others_party, ["R4"], []
+    if claim in ("lord", "government", "office", "post"):
+        step("Look for another rule", "None applies. A missing record is not proof of a no.", ok=False)
     return "UNKNOWN", "No record found, and nothing here rules it out.", [], [], []
+
+
+def holders(d, post, on):
+    """Everyone recorded in a post on a date. "Prime Minister" means that post, not its deputies or staff."""
+    if on > d.snapshot:
+        raise Problem(f"{on} is after the snapshot ({d.snapshot}).")
+    test = post_test(d, post)
+    return sorted((r for r in d.recs if test(r) and r.touches(on)), key=lambda r: (r.kind, r.what))
 
 
 def check(d, a):
@@ -239,10 +347,8 @@ def check(d, a):
 
 def who(d, a):
     on = a.on or d.snapshot
-    if on > d.snapshot:
-        sys.exit(f"{on} is after the snapshot ({d.snapshot}).")
-    hits = [r for r in d.recs if r.kind in ("government", "opposition") and a.post.lower() in r.what.lower() and r.touches(on)]
-    for r in sorted(hits, key=lambda r: (r.kind, r.what)):
+    hits = holders(d, a.post, on)
+    for r in hits:
         print(f"  {d.label[r.person]}: {r}{' (opposition)' if r.kind == 'opposition' else ''}")
     print(f"{len(hits)} holder(s) on {on}")
 
@@ -254,23 +360,47 @@ def person(d, a):
         print(f"  {r.kind:11}{r}")
 
 
+def facts_of(d, id):
+    """The raw facts held about one record: (property, value, readable name)."""
+    out = []
+    for p, o in d.g.predicate_objects(URIRef(record_uri(id))):
+        named = d.label.get(short(o)) or (str(d.g.value(o, S.positionName) or "") if isinstance(o, URIRef) else "")
+        out.append((short(p).split("#")[-1], str(o), named))
+    if not out:
+        raise Problem(f"No record {id} in the snapshot.")
+    return sorted(out)
+
+
+def compare_live(d, id):
+    """Facts in our copy of a record that Parliament's service no longer gives. Empty means it still matches."""
+    from fetch import api, query
+    m = re.fullmatch(r"(\d+)-(seat|party)-(\d+)", id)
+    if m:
+        value = api(f"/Members/History?ids={m[1]}")[0]["value"]
+        items = value["houseMembershipHistory" if m[2] == "seat" else "partyHistory"]
+        if int(m[3]) > len(items):
+            return ["the whole record"]
+        now, seat = items[int(m[3]) - 1], m[2] == "seat"
+        start, end = ("membershipStartDate", "membershipEndDate") if seat else ("startDate", "endDate")
+        fresh = {now[start][:10], (now[end] or "")[:10] or None, now["membershipFrom"] if seat else now["party"]["name"]}
+        r = next(r for r in d.recs if r.id == id)
+        ours = {"start date": r.start, "end date": r.end}
+        gone = [f"{k}: {v or 'none'}" for k, v in ours.items() if v not in fresh]
+        return gone + ([] if any(f and f in r.what for f in fresh) else [f"name: {r.what}"])
+    node = record_uri(id)
+    now = Graph().parse(data=query(f"CONSTRUCT {{<{node}> ?p ?o}} WHERE {{<{node}> ?p ?o}}", "text/turtle"), format="turtle")
+    fresh = {(short(p).split("#")[-1], str(o)) for p, o in now.predicate_objects(URIRef(node))}
+    return [f"{p}: {o}" for p, o, _ in facts_of(d, id) if (p, o) not in fresh]
+
+
 def trace(d, a):
-    node = URIRef(record_uri(a.id))
-    facts = {(short(p), str(o)) for p, o in d.g.predicate_objects(node)}
-    if not facts:
-        sys.exit(f"No record {a.id} in the snapshot.")
-    for p, o in sorted(facts):
-        named = d.label.get(short(o)) or next((str(x) for q in ("positionName",) if o.startswith(ID)
-                                                for x in d.g.objects(URIRef(o), S[q])), "")
+    for p, o, named in facts_of(d, a.id):
         print(f"  {p}: {o}{'  = ' + named if named else ''}")
-    print("Source:", node)
-    if a.live and "members-api" in node:
-        sys.exit("--live works for post and person records. For this one, open the source link.")
+    print("Source:", record_uri(a.id))
     if a.live:
-        from fetch import query
-        now = Graph().parse(data=query(f"CONSTRUCT {{<{node}> ?p ?o}} WHERE {{<{node}> ?p ?o}}", "text/turtle"), format="turtle")
-        gone = facts - {(short(p), str(o)) for p, o in now.predicate_objects(node)}
-        print("Live check: " + ("CHANGED or removed since the snapshot: " + str(sorted(gone)) if gone else "every fact above still matches Parliament's service"))
+        gone = compare_live(d, a.id)
+        print("Live check: " + ("CHANGED or removed since the snapshot: " + "; ".join(gone) if gone
+                                else "every fact above still matches Parliament's service"))
 
 
 def audit(d, a):

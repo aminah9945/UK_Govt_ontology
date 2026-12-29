@@ -1,2 +1,4 @@
 __pycache__/
 data/partial-*/
+issues.json
+issues.tmp

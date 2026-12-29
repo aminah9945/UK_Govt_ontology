@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UK office-holders: ask and inspect</title>
+<link rel="icon" href="data:,">
+<style>
+:root{
+  color-scheme:light dark;
+  --bg:light-dark(#eef1f3,#14181b); --panel:light-dark(#fff,#1c2226); --sunk:light-dark(#f5f7f8,#161b1e);
+  --ink:light-dark(#182126,#e6ebee); --soft:light-dark(#55626a,#9dabb3); --line:light-dark(#d5dce0,#313a40);
+  --act:light-dark(#1d4f91,#8ab8f0); --act-ink:light-dark(#fff,#10202f);
+  --yes:light-dark(#00664a,#5fcfa6); --no:light-dark(#a8192e,#ff8f98); --unsure:light-dark(#7a5200,#e8b95a);
+  /* The two Houses use their real colours: Commons green, Lords red. */
+  --mp:light-dark(#00664a,#4fb992); --lord:light-dark(#a8192e,#e8717c); --government:light-dark(#1d4f91,#7fb0ea);
+  --opposition:light-dark(#6f4a9c,#b995e4); --party:light-dark(#77838a,#8b989f);
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+button,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--act);outline-offset:2px}
+h1,h2,h3,p{margin:0}
+.app{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);height:100vh;height:100dvh}
+header{grid-column:1/-1;display:flex;gap:4px 20px;align-items:baseline;flex-wrap:wrap;padding:12px 24px;background:var(--panel);border-bottom:1px solid var(--line)}
+header h1{font-size:17px;font-weight:650}
+header p{color:var(--soft);font-size:13px}
+.pane{overflow:auto;padding:20px 24px 48px;min-width:0}
+.pane.right{background:var(--panel);border-left:1px solid var(--line);padding-top:0}
+.switch{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden;background:var(--panel)}
+.switch button{border:0;background:none;padding:6px 14px}
+.switch button[aria-pressed=true]{background:var(--ink);color:var(--panel)}
+.ask textarea{width:100%;margin-top:12px;padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:var(--panel);resize:vertical;min-height:64px;font-size:17px;line-height:1.45;display:block}
+.ask.sparql textarea{font:13px/1.6 var(--mono);min-height:210px}
+.bar{display:flex;align-items:center;gap:12px;margin-top:10px;flex-wrap:wrap}
+.main{background:var(--act);color:var(--act-ink);border:0;border-radius:7px;padding:8px 20px;font-weight:600}
+.main:disabled{opacity:.55;cursor:default}
+.hint{color:var(--soft);font-size:13px}
+.examples{margin-top:18px}
+.examples summary{font-size:13px;font-weight:600;color:var(--soft);cursor:pointer;margin-bottom:4px}
+.examples button{display:block;border:0;background:none;color:var(--act);padding:4px 0;text-align:left}
+.examples button:hover,.link:hover{text-decoration:underline}
+.link{border:0;background:none;color:var(--act);padding:0;font-size:13px;text-decoration:none}
+a.link{display:inline-block}
+.answer{margin-top:22px;border-top:1px solid var(--line);padding-top:20px}
+.verdict{font-size:30px;line-height:1.15;font-weight:700;letter-spacing:-.01em}
+.SUPPORTED{color:var(--yes)}.CONTRADICTED{color:var(--no)}.UNKNOWN{color:var(--unsure)}
+.about{font-size:17px;font-weight:600;margin-top:4px;overflow-wrap:anywhere}
+.reason{margin-top:4px;max-width:62ch}
+.sub{font-size:13px;font-weight:600;color:var(--soft);margin:18px 0 6px}
+.warn{margin-top:12px;padding:8px 12px;background:light-dark(#fdf3dc,#33290f);border-radius:7px;font-size:14px}
+.actions{margin-top:16px;display:flex;gap:16px;flex-wrap:wrap}
+.rec{border-left:4px solid var(--k,var(--party));background:var(--sunk);border-radius:0 7px 7px 0;margin-top:6px}
+.rec>button{display:block;width:100%;border:0;background:none;text-align:left;padding:7px 12px}
+.rec>button:hover{background:light-dark(#e9eef0,#222a2f)}
+.rec .t{display:block;font-weight:550;overflow-wrap:anywhere}
+.rec .m{display:block;font-size:13px;color:var(--soft)}
+.rec .fits{color:var(--yes);font-weight:600}
+.rec.off .t{font-weight:400}
+.raw{padding:4px 12px 12px;font-size:13px}
+.raw dl{display:grid;grid-template-columns:minmax(90px,auto) minmax(0,1fr);gap:2px 14px;margin:0 0 10px;font-family:var(--mono);font-size:12px}
+.raw dt{color:var(--soft)}.raw dd{margin:0;overflow-wrap:anywhere}
+.raw .row{display:flex;gap:14px;flex-wrap:wrap}
+.raw .live{margin-top:8px}
+.tabs{position:sticky;top:0;z-index:2;background:var(--panel);display:flex;gap:20px;border-bottom:1px solid var(--line);margin:0 -24px 18px;padding:10px 24px 0}
+.tabs button{border:0;background:none;padding:6px 0 10px;border-bottom:2px solid transparent;color:var(--soft);font-weight:600}
+.tabs button[aria-selected=true]{color:var(--ink);border-color:var(--ink)}
+ol.steps{list-style:none;margin:0;padding:0}
+.step{display:grid;grid-template-columns:30px minmax(0,1fr);gap:0 12px;padding-bottom:22px;position:relative}
+.step:not(:last-child)::before{content:"";position:absolute;left:14px;top:30px;bottom:0;width:1px;background:var(--line)}
+.num{width:29px;height:29px;border-radius:50%;border:1px solid var(--line);display:grid;place-items:center;font-size:13px;font-weight:600;background:var(--sunk)}
+.step.good .num{border-color:var(--yes);color:var(--yes)}.step.bad .num{border-color:var(--unsure);color:var(--unsure)}
+.top{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+.top h3{font-size:15px;font-weight:650;overflow-wrap:anywhere}
+.ms{color:var(--soft);font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.find{color:var(--ink);max-width:64ch}
+.chain{font-size:13px;margin-top:8px;background:var(--sunk);border-radius:7px;padding:9px 12px}
+.chain div{overflow-wrap:anywhere}.chain code{font:12px var(--mono)}
+.chain .f{color:var(--soft)}
+.rule{margin-top:8px;padding:9px 12px;border:1px solid var(--line);border-radius:7px;font-size:14px}
+.rule .m{font-size:13px;color:var(--soft)}
+.items{margin:8px 0 0;padding-left:18px;font-size:13px}
+.scroll{overflow-x:auto;margin-top:8px}
+table{border-collapse:collapse;font-size:13px;width:100%}
+th,td{text-align:left;padding:6px 14px 6px 0;border-bottom:1px solid var(--line);vertical-align:top;font-variant-numeric:tabular-nums}
+th{color:var(--soft);font-weight:600}
+.mono td{font:12px/1.5 var(--mono)}
+.empty{color:var(--soft);max-width:52ch;padding-top:6px}
+.empty p+p{margin-top:10px}
+.flag{margin-top:7px;display:block}
+.issue{padding:14px 0;border-bottom:1px solid var(--line)}
+.issue.resolved .note{text-decoration:line-through;color:var(--soft)}
+.issue .note{font-weight:550;white-space:pre-wrap;overflow-wrap:anywhere;margin:2px 0}
+.issue .m{font-size:13px;color:var(--soft);overflow-wrap:anywhere}
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);width:min(500px,calc(100vw - 32px));padding:22px 24px}
+dialog::backdrop{background:rgb(10 16 20/.5)}
+dialog h2{font-size:18px}
+dialog label{display:block;font-weight:600;font-size:14px;margin:14px 0 5px}
+dialog select,dialog textarea{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:7px;background:var(--sunk)}
+dialog .ctx{font-size:13px;color:var(--soft);margin-top:6px;overflow-wrap:anywhere}
+.err{color:var(--no);font-size:14px;margin-top:8px}
+.plain{border:1px solid var(--line);background:none;border-radius:7px;padding:7px 16px}
+[hidden]{display:none!important}
+@media(max-width:820px){.app{display:block;height:auto}.pane{overflow:visible;padding:16px}.pane.right{border-left:0;border-top:1px solid var(--line);padding-top:0}.tabs{margin:0 -16px 16px;padding:10px 16px 0}header{padding:12px 16px}}
+@media(prefers-reduced-motion:no-preference){.step.new{animation:in .18s ease-out}@keyframes in{from{opacity:0;transform:translateY(4px)}}}
+</style>
+</head>
+<body>
+<div class="app">
+<header><h1>UK office-holders</h1><p id="meta">Loading data…</p></header>
+<main class="pane left">
+  <form class="ask" id="ask">
+    <div class="switch" role="group" aria-label="Query type">
+      <button type="button" id="mQuestion" aria-pressed="true">Question</button>
+      <button type="button" id="mSparql" aria-pressed="false">SPARQL</button>
+    </div>
+    <textarea id="q" aria-label="Your query" spellcheck="false"></textarea>
+    <div class="bar"><button class="main" id="run">Run</button><span class="hint" id="hint"></span></div>
+  </form>
+  <details class="examples" open id="exbox"><summary>Examples</summary><div id="examples"></div></details>
+  <section class="answer" id="answer" aria-live="polite" hidden></section>
+</main>
+<aside class="pane right" aria-label="How the answer was found">
+  <div class="tabs" role="tablist">
+    <button role="tab" id="tSteps" aria-controls="steps" aria-selected="true">How it was found</button>
+    <button role="tab" id="tIssues" aria-controls="issues" aria-selected="false">Reported problems</button>
+  </div>
+  <div id="steps" role="tabpanel" aria-labelledby="tSteps"></div>
+  <div id="issues" role="tabpanel" aria-labelledby="tIssues" hidden></div>
+</aside>
+</div>
+<dialog id="dlg"><form id="flag">
+  <h2>Report a problem</h2><p class="ctx" id="ctx"></p>
+  <label for="ftype">What is wrong?</label>
+  <select id="ftype"><option>A fact is wrong</option><option>A record is missing</option><option>A rule is wrong or misapplied</option><option>A definition is wrong</option><option>My question was misread</option><option>Something else</option></select>
+  <label for="fnote">What should it be, and how do you know?</label>
+  <textarea id="fnote" rows="4" required></textarea>
+  <p class="err" id="ferr" hidden></p>
+  <div class="bar"><button class="main">Save report</button><button type="button" class="plain" id="fcancel">Cancel</button></div>
+</form></dialog>
+<script>
+const REPO="https://github.com/aminah9945/UK_Govt_ontology";
+const $=id=>document.getElementById(id);
+// All data is added as text, never as HTML.
+function el(tag,cls,...kids){const e=document.createElement(tag);if(cls)e.className=cls;for(const k of kids)if(k!=null&&k!==false)e.append(k);return e}
+function btn(cls,text,fn){const b=el("button",cls,text);b.type="button";b.onclick=fn;return b}
+function link(text,href){const a=el("a","link",text);a.href=href;a.target="_blank";a.rel="noopener";return a}
+const LABEL={SUPPORTED:"Yes",CONTRADICTED:"No",UNKNOWN:"Can’t tell"};
+const KIND={mp:"House of Commons",lord:"House of Lords",government:"Government",opposition:"Opposition",party:"Party"};
+const EXAMPLES=["Was Boris Johnson an MP on 1 January 2025?","Was Rishi Sunak Prime Minister on 1 January 2025?","Was Gordon Brown Prime Minister on 8 May 2010?","Was David Cameron in the House of Lords on 15 January 2024?","Who was Chancellor of the Exchequer on 1 January 2025?","Show Andy Burnham"];
+let mode="question",text={question:EXAMPLES[0],sparql:""},start={sparql:{}},issues=[],ran={},running=null,verdict="";
+
+async function post(url,body,signal){return fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal})}
+
+function setMode(m){
+  text[mode]=$("q").value;mode=m;$("q").value=text[m];
+  $("mQuestion").setAttribute("aria-pressed",m=="question");$("mSparql").setAttribute("aria-pressed",m=="sparql");
+  $("ask").classList.toggle("sparql",m=="sparql");
+  $("hint").textContent=m=="question"?"Press Enter to run":(navigator.platform.startsWith("Mac")?"⌘":"Ctrl")+" + Enter to run. The prefixes : agency: house: gov: bloc: rdfs: are built in.";
+  const box=$("examples");box.replaceChildren();
+  const list=m=="question"?EXAMPLES.map(x=>[x,x]):Object.entries(start.sparql);
+  for(const [name,body] of list)box.append(btn("",name,()=>{$("q").value=body;run()}));
+}
+
+function record(r,opts={}){
+  const box=el("div","rec"+(opts.steps&&!r.ok?" off":""));box.style.setProperty("--k",`var(--${r.kind})`);
+  const dates=`${r.start} to ${r.end||"no end date recorded"}`;
+  const m=el("span","m",`${KIND[r.kind]} · ${dates}`);
+  const why=opts.steps&&r.why?el("span","m",r.ok?el("span","fits","✓ "):"✕ ",r.why):null;
+  const head=btn("","",async()=>{
+    if(raw){raw.remove();raw=null;head.setAttribute("aria-expanded","false");return}
+    raw=el("div","raw","Loading…");box.append(raw);head.setAttribute("aria-expanded","true");
+    fillRaw(raw,r.id,`${r.person}: ${r.what}, ${dates}`);
+  });
+  let raw=null;head.setAttribute("aria-expanded","false");
+  head.append(el("span","t",opts.hideName?r.what:`${r.person}: ${r.what}`),m);if(why)head.append(why);
+  box.append(head);return box;
+}
+async function fillRaw(raw,id,about){
+  const d=await (await fetch("/api/record/"+encodeURIComponent(id))).json();
+  if(d.error){raw.replaceChildren(d.error);return}
+  const dl=el("dl");for(const f of d.facts)dl.append(el("dt","",f.property),el("dd","",f.value+(f.name?`  = ${f.name}`:"")));
+  const out=el("p","live");out.setAttribute("role","status");
+  const live=btn("link","Compare with Parliament now",async()=>{
+    out.textContent="Checking…";const x=await (await post("/api/live",{id})).json();
+    out.textContent=x.error||(x.changed.length?"Changed or removed since our copy was made: "+x.changed.join("; "):"Still matches Parliament’s service.");
+  });
+  raw.replaceChildren(dl,el("div","row",live,link("Open the source",d.url),btn("link","Report this record",()=>openFlag(about,id))),out);
+}
+function recordList(rs,opts){
+  const box=el("div"),other=r=>/^not the kind/.test(r.why||""),rank=r=>r.ok?0:other(r)?2:1,fit=opts.steps?[...rs].sort((a,b)=>rank(a)-rank(b)):rs,near=fit.filter(r=>!other(r)).length,cap=Math.min(8,opts.steps?near:8);
+  fit.slice(0,cap).forEach(r=>box.append(record(r,opts)));
+  if(fit.length>cap){const b=btn("link flag",near<=8&&opts.steps?`Show ${fit.length-cap} records of other kinds`:`Show ${fit.length-cap} more`,()=>{b.remove();fit.slice(cap).forEach(r=>box.append(record(r,opts)))});box.append(b)}
+  return box;
+}
+function rule(r){return el("div","rule",el("div","",`${r.id}. ${r.rule}`),el("div","m",`Basis: ${r.basis}. ${r.source} `,r.url&&link("Read the source",r.url)),el("div","m","Added by this project, not by Parliament."))}
+function cellNode(c){return c.id?btn("link",c.text,()=>showRecord(c)):document.createTextNode(c.text)}
+function table(cols,rows,cls){
+  const t=el("table",cls);if(cols)t.append(el("thead","",el("tr","",...cols.map(c=>el("th","",c)))));
+  t.append(el("tbody","",...rows.map(r=>el("tr","",...r.map(c=>el("td","",cellNode(c)))))));return el("div","scroll",t);
+}
+function showRecord(c){
+  const old=$("peek");if(old)old.remove();
+  const raw=el("div","raw","Loading…"),box=el("div","rec",el("div","raw",el("strong","",c.text)),raw);box.id="peek";
+  $("steps").prepend(box);tab("steps");fillRaw(raw,c.id,c.text);box.scrollIntoView({block:"nearest"});
+}
+
+function stepNode(e){
+  const good=e.fired||e.ok===true,bad=e.ok===false||e.fired===false;
+  const body=el("div","",el("div","top",el("h3","",e.title),el("span","ms",`${e.ms} ms`)),el("p","find",e.finding));
+  if(e.note)body.append(el("p","warn",e.note));
+  if(e.link)body.append(btn("link flag",e.link.text,()=>showRecord({id:e.link.id,text:e.link.text})));
+  for(const d of e.definitions||[]){
+    const c=el("div","chain",el("div","",el("code","",d.class)));
+    for(const x of d.chain)c.append(el("div","","is a kind of ",el("code","",x.to)," ",el("span","f",`from ${x.file}${x.file=="mapping.ttl"?" (added here)":" (Parliament)"}`)));
+    body.append(c);
+  }
+  if(e.rule)body.append(rule(e.rule));
+  if(e.items)body.append(el("ul","items",...e.items.map(i=>el("li","",i))));
+  if(e.records)body.append(recordList(e.records,{steps:true,hideName:new Set(e.records.map(r=>r.person_id)).size==1&&!e.rule}));
+  if(e.samples?.length)body.append(el("p","sub","First facts it found"),table(null,e.samples,"mono"));
+  body.append(btn("link flag","Report a problem",()=>openFlag(`Step ${e.n}, ${e.title}: ${e.finding}`)));
+  return el("li","step"+(good?" good":bad?" bad":""),el("div","num",String(e.n)),body);
+}
+function showAnswer(e){
+  verdict=e.verdict;const a=$("answer");a.hidden=false;a.replaceChildren();
+  if(LABEL[e.verdict])a.append(el("p","verdict "+e.verdict,LABEL[e.verdict]),el("p","about",e.headline));else a.append(el("p","about",e.headline));
+  if(e.reason)a.append(el("p","reason",e.reason));
+  for(const w of e.warnings)a.append(el("p","warn",w));
+  if(e.records.length)a.append(e.verdict=="LIST"?"":el("p","sub",e.rules.some(r=>r.id=="R2")?"Their last seat before that date":"Records behind this answer"),recordList(e.records,{}));
+  if(e.rules.length)a.append(el("p","sub","Rule used"),...e.rules.map(rule));
+  if(e.columns&&e.rows.length)a.append(table(e.columns,e.rows));
+  a.append(el("div","actions",btn("link","Report a problem with this answer",()=>openFlag("The answer: "+[LABEL[e.verdict],e.headline,e.reason].filter(Boolean).join(". ")))));
+}
+function showProblem(e){
+  verdict="";const a=$("answer");a.hidden=false;a.replaceChildren(el("p","about",e.people.length?"Which one do you mean?":"That didn’t run"),el("p","reason",e.message.replace("Use an ID instead:","Choose one:")));
+  for(const p of e.people)a.append(el("div","",btn("link",p.name,()=>{$("q").value=swapName($("q").value,p.id);run()}),el("span","hint",`  first record ${p.first}`)));
+  if(!e.people.length)a.append(el("div","actions",btn("link","Report this",()=>openFlag("Could not run: "+e.message))));
+}
+// Replace the ambiguous name in the question with the chosen person's ID.
+function swapName(q,id){
+  const n=(ran.problem||"").match(/^'(.*)' matches/);if(!n)return q;
+  const i=q.toLowerCase().indexOf(n[1].toLowerCase());return i<0?q:q.slice(0,i)+id+q.slice(i+n[1].length);
+}
+
+async function run(){
+  const query=$("q").value.trim();if(!query)return $("q").focus();
+  if(running)running.abort();const ctl=running=new AbortController();
+  ran={query,mode};verdict="";tab("steps");$("exbox").open=false;$("run").disabled=true;$("run").textContent="Running…";
+  $("answer").hidden=true;const list=el("ol","steps");$("steps").replaceChildren(list);const nodes={};
+  const handle=e=>{
+    if(e.type=="step"){const n=stepNode(e);if(e.key&&nodes[e.key]){nodes[e.key].replaceWith(n)}else{n.classList.add("new");list.append(n)}if(e.key)nodes[e.key]=n}
+    else if(e.type=="answer")showAnswer(e);else{ran.problem=e.message;showProblem(e)}
+  };
+  try{
+    const res=await post("/api/run",{query,mode},ctl.signal);if(!res.ok)throw 0;
+    const reader=res.body.pipeThrough(new TextDecoderStream()).getReader();let buf="";
+    for(;;){const {value,done}=await reader.read();if(done)break;buf+=value;let i;while((i=buf.indexOf("\n"))>=0){handle(JSON.parse(buf.slice(0,i)));buf=buf.slice(i+1)}}
+  }catch(x){if(ctl.signal.aborted)return;showProblem({people:[],message:"The page lost contact with app.py. Check that it is still running, then try again."})}
+  if(running===ctl){running=null;$("run").disabled=false;$("run").textContent="Run"}
+}
+
+function tab(t){for(const [b,p] of [["tSteps","steps"],["tIssues","issues"]]){$(b).setAttribute("aria-selected",p==t);$(p).hidden=p!=t}}
+let flagCtx={};
+function openFlag(about,record=""){flagCtx={about,record};$("ctx").textContent=about;$("fnote").value="";$("ferr").hidden=true;$("dlg").showModal();$("fnote").focus()}
+async function saveIssues(url,body){const r=await post(url,body),d=await r.json();if(!r.ok)throw new Error(d.error);issues=d;drawIssues()}
+$("flag").onsubmit=async ev=>{ev.preventDefault();
+  try{await saveIssues("/api/issues",{type:$("ftype").value,note:$("fnote").value,query:ran.query||"",mode:ran.mode||mode,verdict,...flagCtx});$("dlg").close();tab("issues")}
+  catch(x){$("ferr").textContent="Not saved. "+x.message;$("ferr").hidden=false}};
+$("fcancel").onclick=()=>$("dlg").close();
+function issueText(i){return `${i.note}\n\n- Type: ${i.type}\n- Query (${i.mode}): ${i.query}\n- About: ${i.about}\n${i.record?`- Record: ${i.record}\n`:""}- Data downloaded: ${i.snapshot}`}
+function drawIssues(){
+  const open=issues.filter(i=>i.status=="open").length;$("tIssues").textContent="Reported problems"+(open?` (${open})`:"");
+  const box=$("issues");
+  if(!issues.length){box.replaceChildren(el("div","empty",el("p","","Nothing reported yet."),el("p","","Every step, record and answer has a report link. Reports are saved in issues.json on this computer.")));return}
+  box.replaceChildren(...issues.map(i=>{
+    const gh=`${REPO}/issues/new?title=${encodeURIComponent(i.type+": "+i.note.slice(0,60))}&body=${encodeURIComponent(issueText(i).slice(0,5000))}`;
+    return el("div","issue "+i.status,el("p","m",`${i.type} · ${i.created.replace("T"," ")}${i.status=="resolved"?" · resolved":""}`),el("p","note",i.note),el("p","m",i.about),el("p","m",i.query),
+      el("div","actions",i.query&&btn("link","Run it again",()=>{setMode(i.mode);$("q").value=i.query;run()}),
+        btn("link",i.status=="open"?"Mark resolved":"Reopen",()=>saveIssues("/api/issues/update",{id:i.id,status:i.status=="open"?"resolved":"open"})),
+        link("Post to GitHub (public)",gh),
+        btn("link","Delete",()=>confirm("Delete this report?")&&saveIssues("/api/issues/update",{id:i.id,status:"deleted"}))))}));
+}
+$("ask").onsubmit=e=>{e.preventDefault();run()};
+$("q").onkeydown=e=>{if(e.key=="Enter"&&(e.ctrlKey||e.metaKey||(mode=="question"&&!e.shiftKey))){e.preventDefault();run()}};
+$("mQuestion").onclick=()=>setMode("question");$("mSparql").onclick=()=>setMode("sparql");
+$("tSteps").onclick=()=>tab("steps");$("tIssues").onclick=()=>tab("issues");
+$("steps").append(el("div","empty",el("p","","Run a query to see how it is answered."),el("p","","Each step appears here as it happens: how the question was read, which definitions and records were used, and which rule decided it.")));
+$("q").value=text.question;setMode("question");
+fetch("/api/start").then(r=>r.json()).then(d=>{start=d;issues=d.issues;text.sparql=Object.values(d.sparql)[0]||"";$("meta").textContent=`${d.people.toLocaleString()} people, ${d.facts.toLocaleString()} facts, downloaded from UK Parliament on ${d.snapshot}`;setMode(mode);drawIssues()}).catch(()=>$("meta").textContent="Could not reach app.py");
+</script>
+</body>
+</html>

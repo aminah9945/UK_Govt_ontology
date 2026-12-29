@@ -1,0 +1,6 @@
+# Which kinds of record count as holding an office?
+# Follows the "is a kind of" links in the ontology, then counts records of each kind.
+SELECT ?kind (COUNT(?record) AS ?records) WHERE {
+  ?kind rdfs:subClassOf+ agency:Incumbency .
+  ?record a ?kind .
+} GROUP BY ?kind

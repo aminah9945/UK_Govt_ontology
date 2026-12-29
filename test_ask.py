@@ -17,6 +17,8 @@ CASES = [  # person, claim, name, date, expected verdict, expected rule
     ("Rishi Sunak", "party", "Labour", "2025-01-01", "CONTRADICTED", "R4"),
     ("Rishi Sunak", "party", "Conservative", "2025-01-01", "SUPPORTED", None),
     ("Rachel Reeves", "post", "Chancellor of the Exchequer", "2025-01-01", "SUPPORTED", None),
+    ("Mel Stride", "post", "Chancellor of the Exchequer", "2025-01-01", "UNKNOWN", None),  # he was only the shadow
+    ("Mel Stride", "post", "Shadow Chancellor", "2025-01-01", "SUPPORTED", None),
     ("Gordon Brown", "pm", "", "2010-05-08", "UNKNOWN", None),            # gap in Parliament's data
     ("Keir Starmer", "pm", "", "2099-01-01", "UNKNOWN", None),            # after the snapshot
     ("Keir Starmer", "mp", "", "2026-12-01", "CONTRADICTED", "R2"),       # seat changed hands in October 2026
