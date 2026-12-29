@@ -1,0 +1,16 @@
+# ADDED BY THIS PROJECT, not by UK Parliament.
+# The live data (id.parliament.uk/schema) and the published ontologies
+# (parliament.uk/ontologies) use different addresses for the same ideas. This joins them.
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix live: <https://id.parliament.uk/schema/> .
+@prefix agency: <http://parliament.uk/ontologies/agency/> .
+@prefix gov: <http://parliament.uk/ontologies/government-organisation/> .
+@prefix house: <http://parliament.uk/ontologies/house-membership/> .
+@prefix bloc: <http://parliament.uk/ontologies/parliamentary-bloc/> .
+
+live:SeatIncumbency rdfs:subClassOf house:SeatIncumbency .
+live:GovernmentIncumbency rdfs:subClassOf gov:GovernmentIncumbency .
+live:OppositionIncumbency rdfs:subClassOf agency:Incumbency .
+live:PartyMembership rdfs:subClassOf bloc:Affiliation .
+# government-organisation is deprecated and missing from Parliament's own interface file:
+gov:Incumbency rdfs:subClassOf agency:Incumbency .

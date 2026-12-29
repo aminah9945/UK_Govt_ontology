@@ -1,0 +1,32 @@
+{
+  "R1": {
+    "rule": "Nobody can be a member of both Houses at the same time.",
+    "basis": "law",
+    "source": "Peers who sit in the Lords are disqualified from the Commons; House of Lords Reform Act 2014 s.4 lifts this only for those who leave. Bishops: House of Commons Disqualification Act 1975 s.1(1)(za).",
+    "url": "https://www.legislation.gov.uk/ukpga/2014/24/section/4"
+  },
+  "R2": {
+    "rule": "Each constituency returns a single MP, and there have been 650 constituencies since the election of 6 May 2010. If all 650 are accounted for, anyone without a seat record is not an MP.",
+    "basis": "law plus a completeness check on the data",
+    "source": "Parliamentary Constituencies Act 1986 s.1(1) (single member). The 650 total is checked against the snapshot for each date.",
+    "url": "https://www.legislation.gov.uk/ukpga/1986/56/section/1"
+  },
+  "R3": {
+    "rule": "There is only one Prime Minister at a time.",
+    "basis": "convention",
+    "source": "Implied by the Cabinet Manual (2011), which describes the Prime Minister as the single head of the Government. It is not stated there as a rule.",
+    "url": "https://www.gov.uk/government/publications/cabinet-manual"
+  },
+  "R4": {
+    "rule": "A member has one party affiliation in Parliament at a time.",
+    "basis": "assumption",
+    "source": "Modelling assumption made by this project. No legal source.",
+    "url": null
+  },
+  "R5": {
+    "rule": "When Parliament is dissolved, every Commons seat becomes vacant until the election.",
+    "basis": "law",
+    "source": "Consequence of dissolution; see the Dissolution and Calling of Parliament Act 2022 for the current power to dissolve. The dates come from the seat records.",
+    "url": "https://www.legislation.gov.uk/ukpga/2022/11"
+  }
+}

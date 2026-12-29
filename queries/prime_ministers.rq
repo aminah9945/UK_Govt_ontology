@@ -1,0 +1,8 @@
+# Prime Ministers and their recorded start and end dates.
+PREFIX : <https://id.parliament.uk/schema/>
+SELECT ?given ?family ?start ?end ?record WHERE {
+  ?record a :GovernmentIncumbency ; :incumbencyHasPerson ?p ; :incumbencyHasPosition/:positionName ?post ; :incumbencyStartDate ?start .
+  ?p :personGivenName ?given ; :personFamilyName ?family .
+  OPTIONAL { ?record :incumbencyEndDate ?end }
+  FILTER(REGEX(STR(?post), "^Prime Minister(,| and )"))
+} ORDER BY ?start
