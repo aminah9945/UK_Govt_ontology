@@ -44,6 +44,12 @@ def record_uri(id):
     return f"https://members-api.parliament.uk/api/Members/{id}" if id.isdigit() else ID + id
 
 
+def source_page(id):
+    """A page on Parliament's side where a reader can check this record. (id.parliament.uk addresses are names, not pages.)"""
+    uri = record_uri(id)
+    return uri if "members-api" in uri else "https://api.parliament.uk/query/resource.html?uri=" + uri
+
+
 class Problem(SystemExit):
     """A question that cannot be answered as asked. `people` lists candidates when a name is ambiguous."""
     def __init__(self, message, people=()):
@@ -56,7 +62,7 @@ class TracedGraph(Graph):
     watch = None               # called as watch(subject, predicate, object, fact or None)
 
     def triples(self, pattern):
-        if self.watch is None:
+        if self.watch is None or not isinstance(pattern[1], (URIRef, type(None))):   # a path is reported link by link
             yield from super().triples(pattern)
             return
         self.watch(*pattern, None)
@@ -92,7 +98,7 @@ class Data:
         f = HERE / "data/parliament.nt"
         if not f.exists():
             sys.exit("No snapshot yet. Run: python3 fetch.py")
-        self.snapshot = (HERE / "data/snapshot_date.txt").read_text().strip()
+        self.snapshot = (HERE / "data/snapshot_date.txt").read_text(encoding="utf-8").strip()
         self.g = g = TracedGraph()
         g.parse(f, format="nt")
         self.origin = {}       # ontology statement -> the file it came from
@@ -182,6 +188,81 @@ def class_chain(cls):
                 seen.add(nxt)
                 queue.append((nxt, path + [(node, nxt, src)]))
     return []
+
+
+PUBLISHED = "https://ukparliament.github.io/ontologies/"
+OUR_REPO = "https://github.com/aminah9945/UK_Govt_ontology/blob/main/"
+PARLIAMENT_REPO = "https://github.com/ukparliament/ontologies/blob/master/"
+
+
+def ontology_path(file):
+    return HERE / file if file == "mapping.ttl" else HERE / "ontology" / file
+
+
+def file_url(file, first=None, last=None):
+    """The file on GitHub, at the given lines: Parliament's own copy, or ours for mapping.ttl."""
+    base = OUR_REPO + file if file == "mapping.ttl" else f"{PARLIAMENT_REPO}{file.removesuffix('.ttl').removesuffix('-ontology')}/{file}"
+    return base + (f"#L{first}-L{last}" if first and last != first else f"#L{first}" if first else "")
+
+
+@functools.lru_cache(maxsize=None)
+def turtle_blocks(file):
+    """Split a Turtle file into its statements: (subject, first line, last line, text)."""
+    lines = ontology_path(file).read_text(encoding="utf-8").splitlines()
+    prefix = dict(re.findall(r"@prefix\s+([\w-]*):\s*<([^>]*)>", "\n".join(lines)))
+    out, start = [], None
+    for n, line in enumerate(lines, 1):
+        bare = re.sub(r'"[^"]*"|<[^>]*>', "x", line).split("#")[0].rstrip()
+        if start is None:
+            m = re.match(r"([\w-]*):([\w-]+)", line)
+            if m and m[1] in prefix:
+                start, subject = n, URIRef(prefix[m[1]] + m[2])
+        if start is not None and bare.endswith("."):
+            out.append((subject, start, n, "\n".join(lines[start - 1:n])))
+            start = None
+    return out, "\n".join(f"@prefix {k}: <{v}> ." for k, v in prefix.items())
+
+
+@functools.lru_cache(maxsize=None)
+def statement(a, b, file):
+    """Where a file says that a is a kind of b, or the same as b: its exact lines, text and web address."""
+    blocks, prefixes = turtle_blocks(file)
+    wanted = {(a, RDFS.subClassOf, b), (a, OWL.equivalentClass, b), (b, OWL.equivalentClass, a)}
+    for subject, first, last, text in blocks:
+        if subject in (a, b) and wanted & set(Graph().parse(data=prefixes + "\n" + text, format="turtle")):
+            return {"text": text, "lines": f"{first}" if first == last else f"{first} to {last}", "url": file_url(file, first, last)}
+    raise LookupError(f"{a} / {b} not found in {file}")
+
+
+@functools.lru_cache(maxsize=None)
+def definition(uri):
+    """What Parliament says a class means, with a link straight to the definition."""
+    if str(uri).startswith(str(S)):      # a type in the live data; Parliament has no readable page for these
+        return {"name": tidy(uri), "meaning": "", "url": None}
+    name = str(uri).split("/")[-2]
+    for subject, first, last, text in turtle_blocks(f"{name}-ontology.ttl")[0]:
+        if subject == uri:
+            g = Graph().parse(data=turtle_blocks(f"{name}-ontology.ttl")[1] + "\n" + text, format="turtle")
+            return {"name": tidy(uri), "meaning": str(g.value(uri, RDFS.comment) or ""), "url": f"{PUBLISHED}{name}/{name}-ontology#{uri}",
+                    "text": text, "source": file_url(f"{name}-ontology.ttl", first, last)}
+    return {"name": tidy(uri), "meaning": "", "url": f"{PUBLISHED}{name}/{name}-ontology"}
+
+
+def live_type(name):
+    """What Parliament's live service itself says about a record type: its label and what it is a kind of."""
+    from fetch import query
+    if not re.fullmatch(r"[A-Za-z]+", name):
+        raise Problem("That is not a record type.")
+    g = Graph().parse(data=query(f"CONSTRUCT {{<{S[name]}> ?p ?o}} WHERE {{<{S[name]}> ?p ?o}}", "text/turtle"), format="turtle")
+    return {"label": str(g.value(S[name], RDFS.label) or ""), "found": len(g) > 0,
+            "kinds": sorted(tidy(o) for o in g.objects(S[name], RDFS.subClassOf) if o != S[name] and isinstance(o, URIRef))}
+
+
+def compare_ontology(file):
+    """Is our copy of an ontology file identical to the one Parliament publishes today?"""
+    from fetch import download
+    folder = file.removesuffix(".ttl").removesuffix("-ontology")
+    return download(f"{PUBLISHED}{folder}/{file}") == ontology_path(file).read_bytes()
 
 
 def tidy(uri):
@@ -330,12 +411,12 @@ def check(d, a):
     if recs:
         print("Last Commons seat before that date:" if rules == ["R2"] else "Records:")
         for r in recs:
-            print(f"  - {d.label[r.person]}: {r}\n    {record_uri(r.id)}")
+            print(f"  - {d.label[r.person]}: {r}\n    {source_page(r.id)}")
         print("Definitions:")
         for cls in sorted({r.cls for r in recs}):
             for x, y, src in class_chain(cls):
                 print(f"  - {tidy(x)} is a kind of {tidy(y)}  ({src})")
-    book = json.loads((HERE / "rules.json").read_text())
+    book = json.loads((HERE / "rules.json").read_text(encoding="utf-8"))
     if rules:
         print("Rules (added by this project, not by Parliament):")
         for r in rules:
@@ -355,7 +436,7 @@ def who(d, a):
 
 def person(d, a):
     p = d.find(a.name)
-    print(f"{d.label[p]}  {record_uri(p)}")
+    print(f"{d.label[p]}  {source_page(p)}")
     for r in sorted(d.by_person[p], key=lambda r: r.start):
         print(f"  {r.kind:11}{r}")
 
@@ -396,7 +477,7 @@ def compare_live(d, id):
 def trace(d, a):
     for p, o, named in facts_of(d, a.id):
         print(f"  {p}: {o}{'  = ' + named if named else ''}")
-    print("Source:", record_uri(a.id))
+    print("Source:", source_page(a.id))
     if a.live:
         gone = compare_live(d, a.id)
         print("Live check: " + ("CHANGED or removed since the snapshot: " + "; ".join(gone) if gone
@@ -440,7 +521,7 @@ def audit(d, a):
 
 
 def sparql(d, a):
-    for row in d.g.query(Path(a.file).read_text()):
+    for row in d.g.query(Path(a.file).read_text(encoding="utf-8")):
         print("  " + " | ".join(str(v).replace(ID, "") for v in row))
 
 

@@ -77,6 +77,7 @@ ol.steps{list-style:none;margin:0;padding:0}
 .ms{color:var(--soft);font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .find{color:var(--ink);max-width:64ch}
 .chain{font-size:13px;margin-top:8px;background:var(--sunk);border-radius:7px;padding:9px 12px}
+.chain details{margin:3px 0 0 12px}.chain summary{cursor:pointer;overflow-wrap:anywhere}.chain pre{background:var(--panel)}
 .chain div{overflow-wrap:anywhere}.chain code{font:12px var(--mono)}
 .chain .f{color:var(--soft)}
 .rule{margin-top:8px;padding:9px 12px;border:1px solid var(--line);border-radius:7px;font-size:14px}
@@ -87,6 +88,24 @@ table{border-collapse:collapse;font-size:13px;width:100%}
 th,td{text-align:left;padding:6px 14px 6px 0;border-bottom:1px solid var(--line);vertical-align:top;font-variant-numeric:tabular-nums}
 th{color:var(--soft);font-weight:600}
 .mono td{font:12px/1.5 var(--mono)}
+.tree,.tree ul{list-style:none;margin:0;padding:0}
+.tree ul{margin-left:9px;padding-left:15px;border-left:1px solid var(--line)}
+.tree li{padding:1px 0}
+.tree summary{cursor:pointer;padding:4px 6px;border-radius:6px;overflow-wrap:anywhere}
+.tree summary:hover{background:var(--sunk)}
+.tree summary::marker{color:var(--soft)}
+.tree .leaf{padding:4px 6px 4px 22px;overflow-wrap:anywhere}
+.tree .g{color:var(--soft);font-size:13px}
+.tree .root>summary{font-size:17px;font-weight:650}
+.tree .key>summary>.n{font-weight:650}
+.tree .tag{display:inline-block;font-size:12px;font-weight:600;border:1px solid currentColor;border-radius:5px;padding:0 6px;margin-left:8px;color:var(--act)}
+.tree .dot{display:inline-block;width:9px;height:9px;border-radius:2px;background:var(--k);margin-right:7px}
+.tree .links{display:flex;gap:4px 16px;flex-wrap:wrap;padding:3px 6px 5px 22px}
+.tree .text{padding:2px 6px 4px 22px;max-width:66ch;font-size:14px}
+.treebar{display:flex;gap:16px;margin-bottom:10px}
+pre{font:12px/1.55 var(--mono);background:var(--sunk);border:1px solid var(--line);border-radius:6px;margin:6px 0;padding:8px 10px;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4}
+.src{margin:8px 0 2px}
+.src .links{display:flex;gap:4px 16px;flex-wrap:wrap}
 .empty{color:var(--soft);max-width:52ch;padding-top:6px}
 .empty p+p{margin-top:10px}
 .flag{margin-top:7px;display:block}
@@ -124,10 +143,12 @@ dialog .ctx{font-size:13px;color:var(--soft);margin-top:6px;overflow-wrap:anywhe
 </main>
 <aside class="pane right" aria-label="How the answer was found">
   <div class="tabs" role="tablist">
-    <button role="tab" id="tSteps" aria-controls="steps" aria-selected="true">How it was found</button>
+    <button role="tab" id="tSteps" aria-controls="steps" aria-selected="true">Steps</button>
+    <button role="tab" id="tTree" aria-controls="tree" aria-selected="false">Tree</button>
     <button role="tab" id="tIssues" aria-controls="issues" aria-selected="false">Reported problems</button>
   </div>
   <div id="steps" role="tabpanel" aria-labelledby="tSteps"></div>
+  <div id="tree" role="tabpanel" aria-labelledby="tTree" hidden></div>
   <div id="issues" role="tabpanel" aria-labelledby="tIssues" hidden></div>
 </aside>
 </div>
@@ -150,7 +171,7 @@ function link(text,href){const a=el("a","link",text);a.href=href;a.target="_blan
 const LABEL={SUPPORTED:"Yes",CONTRADICTED:"No",UNKNOWN:"Can’t tell"};
 const KIND={mp:"House of Commons",lord:"House of Lords",government:"Government",opposition:"Opposition",party:"Party"};
 const EXAMPLES=["Was Boris Johnson an MP on 1 January 2025?","Was Rishi Sunak Prime Minister on 1 January 2025?","Was Gordon Brown Prime Minister on 8 May 2010?","Was David Cameron in the House of Lords on 15 January 2024?","Who was Chancellor of the Exchequer on 1 January 2025?","Show Andy Burnham"];
-let mode="question",text={question:EXAMPLES[0],sparql:""},start={sparql:{}},issues=[],ran={},running=null,verdict="";
+let mode="question",text={question:EXAMPLES[0],sparql:""},start={sparql:{}},issues=[],ran={},running=null,verdict="",view="steps",events=[];
 
 async function post(url,body,signal){return fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal})}
 
@@ -181,13 +202,13 @@ function record(r,opts={}){
 async function fillRaw(raw,id,about){
   const d=await (await fetch("/api/record/"+encodeURIComponent(id))).json();
   if(d.error){raw.replaceChildren(d.error);return}
-  const dl=el("dl");for(const f of d.facts)dl.append(el("dt","",f.property),el("dd","",f.value+(f.name?`  = ${f.name}`:"")));
+  const dl=el("dl");for(const f of d.facts)dl.append(el("dt","",NAMES[f.property]||f.property),el("dd","",f.value+(f.name?`  = ${f.name}`:"")));
   const out=el("p","live");out.setAttribute("role","status");
   const live=btn("link","Compare with Parliament now",async()=>{
     out.textContent="Checking…";const x=await (await post("/api/live",{id})).json();
     out.textContent=x.error||(x.changed.length?"Changed or removed since our copy was made: "+x.changed.join("; "):"Still matches Parliament’s service.");
   });
-  raw.replaceChildren(dl,el("div","row",live,link("Open the source",d.url),btn("link","Report this record",()=>openFlag(about,id))),out);
+  raw.replaceChildren(dl,el("div","row",live,link("Open Parliament’s record",d.url),btn("link","Report this record",()=>openFlag(about,id))),out);
 }
 function recordList(rs,opts){
   const box=el("div"),other=r=>/^not the kind/.test(r.why||""),rank=r=>r.ok?0:other(r)?2:1,fit=opts.steps?[...rs].sort((a,b)=>rank(a)-rank(b)):rs,near=fit.filter(r=>!other(r)).length,cap=Math.min(8,opts.steps?near:8);
@@ -195,7 +216,8 @@ function recordList(rs,opts){
   if(fit.length>cap){const b=btn("link flag",near<=8&&opts.steps?`Show ${fit.length-cap} records of other kinds`:`Show ${fit.length-cap} more`,()=>{b.remove();fit.slice(cap).forEach(r=>box.append(record(r,opts)))});box.append(b)}
   return box;
 }
-function rule(r){return el("div","rule",el("div","",`${r.id}. ${r.rule}`),el("div","m",`Basis: ${r.basis}. ${r.source} `,r.url&&link("Read the source",r.url)),el("div","m","Added by this project, not by Parliament."))}
+function rule(r){return el("div","rule",el("div","",`${r.id}. ${r.rule}`),el("div","m",`Basis: ${r.basis}. ${r.source} `,r.url&&link("Read the source",r.url)),el("div","m",ontologyView(r.ontology),r.ontology.url&&" ",r.ontology.url&&link("Read the definition",r.ontology.url)),el("div","m","Added by this project, not by Parliament."))}
+const ontologyView=o=>`Ontology: ${{supports:"supports this rule",silent:"says nothing about this","does not support":"does not support this rule"}[o.verdict]}. ${o.note}`;
 function cellNode(c){return c.id?btn("link",c.text,()=>showRecord(c)):document.createTextNode(c.text)}
 function table(cols,rows,cls){
   const t=el("table",cls);if(cols)t.append(el("thead","",el("tr","",...cols.map(c=>el("th","",c)))));
@@ -204,7 +226,99 @@ function table(cols,rows,cls){
 function showRecord(c){
   const old=$("peek");if(old)old.remove();
   const raw=el("div","raw","Loading…"),box=el("div","rec",el("div","raw",el("strong","",c.text)),raw);box.id="peek";
-  $("steps").prepend(box);tab("steps");fillRaw(raw,c.id,c.text);box.scrollIntoView({block:"nearest"});
+  $(view).prepend(box);fillRaw(raw,c.id,c.text);box.scrollIntoView({block:"nearest"});
+}
+
+const whose=x=>x.ours?"added by this project":"stated by Parliament";
+// Where one "is a kind of" statement comes from, in the file's own words, with links to check it.
+function sourceLinks(x){
+  const out=el("span","hint");out.setAttribute("role","status");
+  return [link("Parliament’s definition of "+x.to.split("/").pop(),x.meaning.url),
+    link(`${x.ours?"Our file":"Parliament’s file"}, line${/to/.test(x.statement.lines)?"s":""} ${x.statement.lines}`,x.statement.url),
+    !x.ours&&btn("link","Is our copy up to date?",async()=>{out.textContent="Checking…";
+      const r=await (await post("/api/ontology",{file:x.file})).json();
+      out.textContent=r.error||(r.same?"Yes, identical to the file Parliament publishes now.":"No, Parliament’s file has changed since our copy was made.")}),out].filter(Boolean);
+}
+function source(x){return el("div","src",x.meaning.meaning&&el("p","",`“${x.meaning.meaning}”`),el("pre","",x.statement.text),el("div","links",...sourceLinks(x)))}
+
+// ---------- tree ----------
+// One branch. `kids` may be a function, which is only called when the branch is first opened.
+function node(name,{note,tag,kind,text,pre,links,kids,open,cls=""}={}){
+  const label=[kind&&(()=>{const d=el("span","dot");d.style.setProperty("--k",`var(--${kind})`);return d})(),el("span","n",name),note&&el("span","g","  "+note),tag&&el("span","tag",tag)];
+  links=(links||[]).filter(Boolean);
+  if(!kids&&!text&&!pre&&!links.length)return el("li","",el("div","leaf",...label));
+  const d=el("details",cls,el("summary","",...label));let filled=false;if(kids?.lazy)d.dataset.lazy="1";
+  const fill=async()=>{if(filled)return;filled=true;
+    if(text)d.append(el("p","text",text));if(pre)d.append(el("div","text",el("pre","",pre)));if(links.length)d.append(el("div","links",...links));
+    if(!kids)return;const ul=el("ul");d.append(ul);
+    if(typeof kids=="function"){ul.append(el("li","g","Loading…"));try{ul.replaceChildren(...await kids())}catch(x){filled=false;ul.remove();d.open=false}}
+    else ul.append(...kids.filter(Boolean));
+  };
+  d.addEventListener("toggle",()=>d.open&&fill());if(open){d.open=true;fill()}
+  return el("li","",d);
+}
+// Parliament’s live data uses these codes as property names.
+const NAMES={F31CBD81AD8343898B49DC65743F0BDF:"Display name",D79B0BAC513C4A9A87C9D5AFF1FC632F:"Full title"};
+const lazy=f=>(f.lazy=true,f);
+const LIVE="https://id.parliament.uk/",MEMBERS="https://members-api.parliament.uk/api/Members/";
+async function factNodes(id){
+  const d=await (await fetch("/api/record/"+encodeURIComponent(id))).json();if(d.error)return [node(d.error)];
+  return d.facts.map(f=>{
+    f.property=NAMES[f.property]||f.property;
+    const m=f.value.startsWith(LIVE+"schema/")?null:f.value.startsWith(LIVE)?f.value.slice(LIVE.length):f.value.startsWith(MEMBERS)&&/^\d+$/.test(f.value.slice(MEMBERS.length))?f.value.slice(MEMBERS.length):null;
+    const about=/^[a-z]/.test(f.property)&&!["type","houseName"].includes(f.property)&&link("What this property means",`https://api.parliament.uk/query/resource.html?uri=${LIVE}schema/${f.property}`);
+    if(m)return node(f.property,{note:f.name||m,links:[],kids:lazy(()=>factNodes(m))});
+    return node(f.property,{note:f.value.replace(LIVE+"schema/","live:"),links:[about]});
+  });
+}
+function recordNode(r,opts={}){
+  const dates=`${r.start} to ${r.end||"no end date"}`,out=el("span","hint");out.setAttribute("role","status");
+  return node(opts.hideName?r.what:`${r.person}: ${r.what}`,{note:`${dates}${r.why?`. ${r.ok?"✓":"✕"} ${r.why}`:""}`,kind:r.kind,kids:lazy(()=>factNodes(r.id)),
+    links:[link("Open Parliament’s record",r.url),btn("link","Compare with Parliament now",async()=>{out.textContent="Checking…";const x=await (await post("/api/live",{id:r.id})).json();
+      out.textContent=x.error||(x.changed.length?"Changed: "+x.changed.join("; "):"Still matches.")}),btn("link","Report a problem",()=>openFlag(`${r.person}: ${r.what}, ${dates}`,r.id)),out]});
+}
+function chainNode(list,i=0){
+  const x=list[i];if(!x)return null;
+  return node("is a kind of "+x.to,{note:whose(x),text:x.meaning.meaning&&`“${x.meaning.meaning}”`,pre:x.statement.text,links:sourceLinks(x),kids:list[i+1]?[chainNode(list,i+1)]:null});
+}
+function typeNode(d){
+  const name=d.class.replace("live:","");
+  return node(d.class,{note:"the record type searched",kids:[chainNode(d.chain),node("What Parliament’s live service says about this type",{kids:lazy(async()=>{
+    const r=await (await post("/api/type",{name})).json();if(r.error)return [node(r.error)];
+    return r.found?[node(`Label: ${r.label||"none"}`),...r.kinds.map(k=>node("is a kind of "+k))]:[node("Nothing: the live service does not define it.")]})})]});
+}
+function ruleNode(r,tag){return node(`Rule ${r.id}`,{tag,text:r.rule,cls:"key",open:!!tag,kids:[node("Basis: "+r.basis,{text:r.source,links:[r.url&&link("Read the source",r.url)]}),
+  node("Does the ontology agree?",{note:{supports:"yes",silent:"it says nothing","does not support":"no"}[r.ontology.verdict],text:r.ontology.note+(r.ontology.quote?` “${r.ontology.quote}”`:""),links:[r.ontology.url&&link("Read the definition",r.ontology.url)]}),node("Added by this project, not by Parliament",{links:[link("rules.json",REPO+"/blob/main/rules.json")]})]})}
+function recordGroups(rs){
+  const same=new Set(rs.map(r=>r.person_id)).size==1,o={hideName:same},
+    groups=[["Fit the question",rs.filter(r=>r.ok)],["Right kind, wrong date",rs.filter(r=>!r.ok&&!/^not the kind/.test(r.why))],["Other kinds of record",rs.filter(r=>!r.ok&&/^not the kind/.test(r.why))]].filter(g=>g[1].length);
+  return groups.map(([n,g])=>node(n,{note:String(g.length),kids:()=>g.map(r=>recordNode(r,o))}));
+}
+function stepBranch(e){
+  const kids=[];
+  if(e.link)kids.push(node(e.link.text,{links:[link("Open Parliament’s record",e.link.url)],kids:lazy(()=>factNodes(e.link.id))}));
+  for(const d of e.definitions||[])kids.push(typeNode(d));
+  if(e.rule)kids.push(ruleNode(e.rule));
+  for(const i of e.items||[])kids.push(node(i));
+  if(e.records)kids.push(...(/^Test each/.test(e.title)?recordGroups(e.records):e.records.map(r=>recordNode(r))));
+  for(const s of e.samples||[])kids.push(node(s.map(c=>c.text).join("  "),s[0].id?{kids:lazy(()=>factNodes(s[0].id))}:{}));
+  return node(`${e.n}. ${e.title}`,{text:e.finding,kids:kids.length?kids:null,links:[...(e.files||[]).map(f=>link(f.name,f.url)),btn("link","Report a problem",()=>openFlag(`Step ${e.n}, ${e.title}: ${e.finding}`))]});
+}
+function drawTree(){
+  const box=$("tree"),a=events.find(e=>e.type=="answer"),steps=events.filter(e=>e.type=="step").sort((x,y)=>x.n-y.n);
+  if(!a&&!steps.length){box.replaceChildren(el("p","empty","This query did not run, so there is nothing to trace."));return}
+  const kids=[];
+  if(a&&LABEL[a.verdict]){
+    const why=[...a.rules.map(r=>ruleNode(r,a.verdict=="CONTRADICTED"?"decided the answer":"")),...a.records.map(r=>recordNode(r))];
+    kids.push(node(a.verdict=="UNKNOWN"?"Why it can’t tell":"What decided it",{text:a.reason,open:true,cls:"key",kids:why.length?why:null}));
+  }
+  kids.push(node(mode=="sparql"&&a?.verdict=="TABLE"?"Lookups made":"How it got there",{note:`${steps.length} steps`,open:true,cls:"key",kids:steps.map(stepBranch)}));
+  const title=!a?"No answer":LABEL[a.verdict]?`${LABEL[a.verdict]}: ${ran.query}`:a.headline;
+  const top=el("ul","tree",node(title,{open:true,cls:"root",kids}));
+  const all=open=>{for(let pass=0;pass<(open?6:1);pass++)top.querySelectorAll("details").forEach(d=>{if(!open&&d.classList.contains("root"))return;
+    // Branches that need a request stay closed; "Expand all" would otherwise load everything.
+    if(open&&d.dataset.lazy)return;d.open=open;if(open)d.dispatchEvent(new Event("toggle"))})};
+  box.replaceChildren(el("div","treebar",btn("link","Expand all",()=>all(true)),btn("link","Collapse all",()=>all(false))),top);
 }
 
 function stepNode(e){
@@ -214,9 +328,10 @@ function stepNode(e){
   if(e.link)body.append(btn("link flag",e.link.text,()=>showRecord({id:e.link.id,text:e.link.text})));
   for(const d of e.definitions||[]){
     const c=el("div","chain",el("div","",el("code","",d.class)));
-    for(const x of d.chain)c.append(el("div","","is a kind of ",el("code","",x.to)," ",el("span","f",`from ${x.file}${x.file=="mapping.ttl"?" (added here)":" (Parliament)"}`)));
+    for(const x of d.chain)c.append(el("details","",el("summary","","is a kind of ",el("code","",x.to)," ",el("span","f",whose(x))),source(x)));
     body.append(c);
   }
+  if(e.files?.length)body.append(el("p","hint flag","Read the file: ",...e.files.flatMap(f=>[link(f.name,f.url)," "])));
   if(e.rule)body.append(rule(e.rule));
   if(e.items)body.append(el("ul","items",...e.items.map(i=>el("li","",i))));
   if(e.records)body.append(recordList(e.records,{steps:true,hideName:new Set(e.records.map(r=>r.person_id)).size==1&&!e.rule}));
@@ -248,9 +363,10 @@ function swapName(q,id){
 async function run(){
   const query=$("q").value.trim();if(!query)return $("q").focus();
   if(running)running.abort();const ctl=running=new AbortController();
-  ran={query,mode};verdict="";tab("steps");$("exbox").open=false;$("run").disabled=true;$("run").textContent="Running…";
+  ran={query,mode};verdict="";events=[];tab(view);$("tree").replaceChildren(el("p","empty","Working…"));$("exbox").open=false;$("run").disabled=true;$("run").textContent="Running…";
   $("answer").hidden=true;const list=el("ol","steps");$("steps").replaceChildren(list);const nodes={};
   const handle=e=>{
+    if(e.key)events=events.filter(x=>x.key!=e.key);events.push(e);
     if(e.type=="step"){const n=stepNode(e);if(e.key&&nodes[e.key]){nodes[e.key].replaceWith(n)}else{n.classList.add("new");list.append(n)}if(e.key)nodes[e.key]=n}
     else if(e.type=="answer")showAnswer(e);else{ran.problem=e.message;showProblem(e)}
   };
@@ -259,10 +375,11 @@ async function run(){
     const reader=res.body.pipeThrough(new TextDecoderStream()).getReader();let buf="";
     for(;;){const {value,done}=await reader.read();if(done)break;buf+=value;let i;while((i=buf.indexOf("\n"))>=0){handle(JSON.parse(buf.slice(0,i)));buf=buf.slice(i+1)}}
   }catch(x){if(ctl.signal.aborted)return;showProblem({people:[],message:"The page lost contact with app.py. Check that it is still running, then try again."})}
+  drawTree();
   if(running===ctl){running=null;$("run").disabled=false;$("run").textContent="Run"}
 }
 
-function tab(t){for(const [b,p] of [["tSteps","steps"],["tIssues","issues"]]){$(b).setAttribute("aria-selected",p==t);$(p).hidden=p!=t}}
+function tab(t){if(t!="issues")view=t;for(const [b,p] of [["tSteps","steps"],["tTree","tree"],["tIssues","issues"]]){$(b).setAttribute("aria-selected",p==t);$(p).hidden=p!=t}}
 let flagCtx={};
 function openFlag(about,record=""){flagCtx={about,record};$("ctx").textContent=about;$("fnote").value="";$("ferr").hidden=true;$("dlg").showModal();$("fnote").focus()}
 async function saveIssues(url,body){const r=await post(url,body),d=await r.json();if(!r.ok)throw new Error(d.error);issues=d;drawIssues()}
@@ -286,7 +403,8 @@ function drawIssues(){
 $("ask").onsubmit=e=>{e.preventDefault();run()};
 $("q").onkeydown=e=>{if(e.key=="Enter"&&(e.ctrlKey||e.metaKey||(mode=="question"&&!e.shiftKey))){e.preventDefault();run()}};
 $("mQuestion").onclick=()=>setMode("question");$("mSparql").onclick=()=>setMode("sparql");
-$("tSteps").onclick=()=>tab("steps");$("tIssues").onclick=()=>tab("issues");
+$("tSteps").onclick=()=>tab("steps");$("tTree").onclick=()=>tab("tree");$("tIssues").onclick=()=>tab("issues");
+$("tree").append(el("div","empty",el("p","","Run a query to see its trace as a tree."),el("p","","Open any branch to follow the answer down to the rule, the definition and the raw facts behind it.")));
 $("steps").append(el("div","empty",el("p","","Run a query to see how it is answered."),el("p","","Each step appears here as it happens: how the question was read, which definitions and records were used, and which rule decided it.")));
 $("q").value=text.question;setMode("question");
 fetch("/api/start").then(r=>r.json()).then(d=>{start=d;issues=d.issues;text.sparql=Object.values(d.sparql)[0]||"";$("meta").textContent=`${d.people.toLocaleString()} people, ${d.facts.toLocaleString()} facts, downloaded from UK Parliament on ${d.snapshot}`;setMode(mode);drawIssues()}).catch(()=>$("meta").textContent="Could not reach app.py");

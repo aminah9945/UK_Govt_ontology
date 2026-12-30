@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from rdflib import Literal, OWL, RDF, RDFS, URIRef, Namespace
 from rdflib.plugins.sparql import prepareQuery
 import ask
-from ask import AGENCY, CLAIMS, HERE, ID, Data, Problem, S, class_chain, norm, record_id, record_uri, tidy
+from ask import AGENCY, CLAIMS, HERE, ID, Data, Problem, S, class_chain, norm, record_id, tidy
 
 ISSUES = HERE / "issues.json"
 MONTHS = {m: i for i, m in enumerate("january february march april may june july august september october november december".split(), 1)}
@@ -113,15 +113,21 @@ def read_question(d, text):
 
 def pack(d, r):
     return {"id": r.id, "person": d.label[r.person], "person_id": r.person, "what": r.what, "start": r.start,
-            "end": r.end, "kind": r.kind, "url": record_uri(r.id)}
+            "end": r.end, "kind": r.kind, "url": ask.source_page(r.id)}
 
 
 def chain(cls):
-    return [{"from": tidy(a), "to": tidy(b), "file": f} for a, b, f in class_chain(cls)]
+    """Each "is a kind of" link from a live record type upwards: the statement itself and what the class above means."""
+    return [{"from": tidy(a), "to": tidy(b), "file": f, "ours": f == "mapping.ttl", "statement": ask.statement(a, b, f),
+             "meaning": ask.definition(b)} for a, b, f in class_chain(cls)]
+
+
+def described(cls):
+    return {"class": f"live:{cls}", "meaning": ask.definition(S[cls]), "chain": chain(cls)}
 
 
 def rulebook():
-    return json.loads((HERE / "rules.json").read_text())
+    return json.loads((HERE / "rules.json").read_text(encoding="utf-8"))
 
 
 def nice(iso):
@@ -137,7 +143,7 @@ def run_question(d, text, send):
         count += 1
         event = {"type": "step", "n": count, "title": title, "finding": finding, "ms": round((time.perf_counter() - began) * 1000, 1), **more}
         if classes:
-            event["definitions"] = [{"class": f"live:{c}", "chain": chain(c)} for c in classes]
+            event["definitions"] = [described(c) for c in classes]
         if records:
             event["records"] = [{**pack(d, r), "ok": ok, "why": why} for r, ok, why in records]
         if rule:
@@ -170,7 +176,7 @@ def run_question(d, text, send):
         step("Read the question", f"Check that \"{q['name']}\" {words}{' ' + q['value'] if q['value'] else ''}, on {nice(q['on'])}.{dated}")
     person = d.find(q["name"])
     step("Find the person", f"Compared the name with {len(d.names):,} people and found {d.label[person]}.",
-         link={"text": f"Person record {person}", "id": person, "url": record_uri(person)})
+         link={"text": f"Person record {person}", "id": person, "url": ask.source_page(person)})
     mine = sorted(d.by_person[person], key=lambda r: r.start)
     bad = [r for r in mine if r.end and r.end < r.start]
     warn = [f"{len(bad)} of this person's records end before they start, so they were ignored."] if bad else []
@@ -236,7 +242,7 @@ def run_sparql(d, text, send):
             send({"type": "step", "n": n, "key": n, "title": title, "ms": ms(), "ok": x["facts"] > 0, "done": final,
                   "finding": f"{x['asked']:,} lookup{'s' * (x['asked'] != 1)}, {x['facts']:,} fact{'s' * (x['facts'] != 1)} found."
                              + (f" From {', '.join(files)}." if files else ""),
-                  "samples": x["samples"], "definitions": x["defs"],
+                  "samples": x["samples"], "files": [{"name": f, "url": ask.file_url(f)} for f in files], "definitions": x["defs"],
                   "note": x["note"]})
 
     def watch(s, p, o, fact):
@@ -250,7 +256,7 @@ def run_sparql(d, text, send):
         if x is None:
             cls = str(o).replace(str(S), "") if p == RDF.type and o is not None and str(o).startswith(str(S)) else None
             x = seen[key] = {"asked": 0, "facts": 0, "samples": [], "files": set(), "changed": True, "note": "",
-                             "defs": [{"class": f"live:{cls}", "chain": chain(cls)}] if cls and class_chain(cls) else []}
+                             "defs": [described(cls)] if cls and class_chain(cls) else []}
         x["changed"] = True
         if fact is None:
             x["asked"] += 1
@@ -309,14 +315,14 @@ def run_sparql(d, text, send):
 # ---------- reported problems ----------
 
 def load_issues():
-    return json.loads(ISSUES.read_text()) if ISSUES.exists() else []
+    return json.loads(ISSUES.read_text(encoding="utf-8")) if ISSUES.exists() else []
 
 
 def change_issues(edit):
     with issue_lock:
         items = edit(load_issues())
         tmp = ISSUES.with_suffix(".tmp")
-        tmp.write_text(json.dumps(items, indent=2, ensure_ascii=False))
+        tmp.write_text(json.dumps(items, indent=2, ensure_ascii=False), encoding="utf-8")
         tmp.replace(ISSUES)
         return items
 
@@ -371,13 +377,13 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/":
             return self.reply((HERE / "web/index.html").read_bytes(), "text/html")
         if path == "/api/start":
-            examples = {f.stem.replace("_", " ").capitalize(): f.read_text() for f in sorted((HERE / "queries").glob("*.rq"))}
+            examples = {f.stem.replace("_", " ").capitalize(): f.read_text(encoding="utf-8") for f in sorted((HERE / "queries").glob("*.rq"))}
             return self.reply({"snapshot": DATA.snapshot, "people": len(DATA.names), "facts": len(DATA.g), "sparql": examples, "issues": load_issues()})
         if path.startswith("/api/record/"):
             rid = path.rsplit("/", 1)[-1]
             try:
                 facts = [{"property": p, "value": v, "name": n} for p, v, n in ask.facts_of(DATA, rid)]
-                return self.reply({"id": rid, "url": record_uri(rid), "facts": facts})
+                return self.reply({"id": rid, "url": ask.source_page(rid), "facts": facts})
             except Problem as p:
                 return self.reply({"error": p.message}, status=404)
         self.reply({"error": "Not found"}, status=404)
@@ -399,6 +405,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(new_issue(body))
             if self.path == "/api/issues/update":
                 return self.reply(update_issue(body))
+            if self.path == "/api/ontology":
+                file = str(body.get("file"))
+                if file == "mapping.ttl" or not re.fullmatch(r"[a-z-]+\.ttl", file) or not ask.ontology_path(file).exists():
+                    raise Problem("That is not one of Parliament's files.")
+                return self.reply({"same": ask.compare_ontology(file)})
+            if self.path == "/api/type":
+                return self.reply(ask.live_type(str(body.get("name"))))
             if self.path == "/api/live":
                 return self.reply({"changed": ask.compare_live(DATA, str(body.get("id")))})
         except Problem as p:

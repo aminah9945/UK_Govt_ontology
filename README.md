@@ -22,6 +22,11 @@ step as the engine performs it: how the question was read, the definitions, ever
 why it did or didn't fit, and the rule that decided. Click any record to see its raw facts and compare
 it with Parliament's live service. For SPARQL, the right side counts the lookups actually made.
 
+The Tree tab shows the same trace as branches: the answer, what decided it, then each step down to the
+raw facts. Every "is a kind of" link shows the statement itself, Parliament's definition, a link to that
+definition on Parliament's site, and a link to the exact line in the source file. Each rule says whether
+Parliament's ontology supports it.
+
 "Report a problem" on any step, record or answer saves to `issues.json` on your computer, which git
 ignores. Nothing is sent anywhere unless you click "Post to GitHub", which opens a draft for you to review.
 
@@ -37,7 +42,7 @@ ignores. Nothing is sent anywhere unless you click "Post to GitHub", which opens
 | `data/`: people, posts | api.parliament.uk/sparql |
 | `data/`: seats, party | members-api.parliament.uk (the SPARQL seat data stopped around the end of 2019) |
 | `mapping.ttl` | Added here: joins the live data's terms to the published ontologies |
-| `rules.json` | Added here: five rules, each marked law, convention or assumption, with its source |
+| `rules.json` | Added here: five rules, each marked law, convention or assumption, with its source and whether the ontology agrees |
 
 ## Limits
 - A trace shows why the answer follows from the data and rules, not that the data is right.

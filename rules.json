@@ -3,30 +3,60 @@
     "rule": "Nobody can be a member of both Houses at the same time.",
     "basis": "law",
     "source": "Peers who sit in the Lords are disqualified from the Commons; House of Lords Reform Act 2014 s.4 lifts this only for those who leave. Bishops: House of Commons Disqualification Act 1975 s.1(1)(za).",
-    "url": "https://www.legislation.gov.uk/ukpga/2014/24/section/4"
+    "url": "https://www.legislation.gov.uk/ukpga/2014/24/section/4",
+    "ontology": {
+      "verdict": "supports",
+      "note": "Parliament's ontology says the same thing in its definition of a seat incumbency.",
+      "quote": "A person may have only one seat incumbency at any one time, or none.",
+      "url": "https://ukparliament.github.io/ontologies/house-membership/house-membership-ontology#http://parliament.uk/ontologies/house-membership/SeatIncumbency"
+    }
   },
   "R2": {
     "rule": "Each constituency returns a single MP, and there have been 650 constituencies since the election of 6 May 2010. If all 650 are accounted for, anyone without a seat record is not an MP.",
     "basis": "law plus a completeness check on the data",
     "source": "Parliamentary Constituencies Act 1986 s.1(1) (single member). The 650 total is checked against the snapshot for each date.",
-    "url": "https://www.legislation.gov.uk/ukpga/1986/56/section/1"
+    "url": "https://www.legislation.gov.uk/ukpga/1986/56/section/1",
+    "ontology": {
+      "verdict": "silent",
+      "note": "The ontology files used here do not say how many MPs a constituency has.",
+      "quote": null,
+      "url": null
+    }
   },
   "R3": {
     "rule": "There is only one Prime Minister at a time.",
     "basis": "convention",
     "source": "Implied by the Cabinet Manual (2011), which describes the Prime Minister as the single head of the Government. It is not stated there as a rule.",
-    "url": "https://www.gov.uk/government/publications/cabinet-manual"
+    "url": "https://www.gov.uk/government/publications/cabinet-manual",
+    "ontology": {
+      "verdict": "does not support",
+      "note": "In general, the ontology allows two people in one position at once. This rule is specific to the Prime Minister and does not come from the ontology.",
+      "quote": "A position may have more than one incumbency at a given time, for example: a committee chair position having two incumbents at the same time in the case of Co-Chairs.",
+      "url": "https://ukparliament.github.io/ontologies/agency/agency-ontology#http://parliament.uk/ontologies/agency/inPosition"
+    }
   },
   "R4": {
     "rule": "A member has one party affiliation in Parliament at a time.",
     "basis": "assumption",
     "source": "Modelling assumption made by this project. No legal source.",
-    "url": null
+    "url": null,
+    "ontology": {
+      "verdict": "does not support",
+      "note": "The ontology gives an example of someone linked to two parties at once, so treat a 'no' from this rule with care.",
+      "quote": "An association with a parliamentary bloc held by a Member between two dates, for example: a peer being affiliated to the Crossbenchers, or an affiliation to the Co-operative Party whilst accepting the whip of the Labour Party.",
+      "url": "https://ukparliament.github.io/ontologies/parliamentary-bloc/parliamentary-bloc-ontology#http://parliament.uk/ontologies/parliamentary-bloc/Affiliation"
+    }
   },
   "R5": {
     "rule": "When Parliament is dissolved, every Commons seat becomes vacant until the election.",
     "basis": "law",
     "source": "Consequence of dissolution; see the Dissolution and Calling of Parliament Act 2022 for the current power to dissolve. The dates come from the seat records.",
-    "url": "https://www.legislation.gov.uk/ukpga/2022/11"
+    "url": "https://www.legislation.gov.uk/ukpga/2022/11",
+    "ontology": {
+      "verdict": "silent",
+      "note": "The ontology files used here do not say what happens to seats when Parliament is dissolved.",
+      "quote": null,
+      "url": null
+    }
   }
 }

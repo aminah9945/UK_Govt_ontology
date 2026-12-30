@@ -47,6 +47,12 @@ def get(cls):
     return g
 
 
+def download(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "ontology-trace-demo"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return r.read()
+
+
 def api(path):
     req = urllib.request.Request(API + path, headers={"Accept": "application/json", "User-Agent": "ontology-trace-demo"})
     with urllib.request.urlopen(req, timeout=60) as r:
@@ -74,8 +80,8 @@ def members(people):
         f = cache / f"{batch[0]}-{batch[-1]}.json"
         if not f.exists():
             text = json.dumps(api("/Members/History?" + "&".join("ids=" + i for i in batch)))
-            f.write_text(text)
-        return json.loads(f.read_text())
+            f.write_text(text, encoding="utf-8")
+        return json.loads(f.read_text(encoding="utf-8"))
 
     print(f"  Members API: {len(keys)} members to fetch; this takes several minutes", flush=True)
     with ThreadPoolExecutor(6) as ex:
@@ -142,7 +148,7 @@ if __name__ == "__main__":
     total += extra
     DATA.mkdir(exist_ok=True)
     total.serialize(DATA / "parliament.nt", format="nt", encoding="utf-8")
-    (DATA / "snapshot_date.txt").write_text(datetime.date.today().isoformat() + "\n")
+    (DATA / "snapshot_date.txt").write_text(datetime.date.today().isoformat() + "\n", encoding="utf-8")
     for old in DATA.glob("partial-*"):
         shutil.rmtree(old)
     print(f"Saved {len(total)} facts")
