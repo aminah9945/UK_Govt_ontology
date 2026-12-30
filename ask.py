@@ -262,7 +262,8 @@ def compare_ontology(file):
     """Is our copy of an ontology file identical to the one Parliament publishes today?"""
     from fetch import download
     folder = file.removesuffix(".ttl").removesuffix("-ontology")
-    return download(f"{PUBLISHED}{folder}/{file}") == ontology_path(file).read_bytes()
+    theirs, ours = download(f"{PUBLISHED}{folder}/{file}"), ontology_path(file).read_bytes()
+    return theirs.replace(b"\r\n", b"\n") == ours.replace(b"\r\n", b"\n")     # git on Windows changes line endings
 
 
 def tidy(uri):

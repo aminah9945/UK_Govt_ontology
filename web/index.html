@@ -360,11 +360,13 @@ function swapName(q,id){
   const i=q.toLowerCase().indexOf(n[1].toLowerCase());return i<0?q:q.slice(0,i)+id+q.slice(i+n[1].length);
 }
 
+const BROKEN="The page could not show this result. Stop app.py with Ctrl+C, start it again and reload this page. If it still happens, please report it.";
 async function run(){
   const query=$("q").value.trim();if(!query)return $("q").focus();
   if(running)running.abort();const ctl=running=new AbortController();
   ran={query,mode};verdict="";events=[];tab(view);$("tree").replaceChildren(el("p","empty","Working…"));$("exbox").open=false;$("run").disabled=true;$("run").textContent="Running…";
   $("answer").hidden=true;const list=el("ol","steps");$("steps").replaceChildren(list);const nodes={};
+  let shown=true;
   const handle=e=>{
     if(e.key)events=events.filter(x=>x.key!=e.key);events.push(e);
     if(e.type=="step"){const n=stepNode(e);if(e.key&&nodes[e.key]){nodes[e.key].replaceWith(n)}else{n.classList.add("new");list.append(n)}if(e.key)nodes[e.key]=n}
@@ -373,9 +375,9 @@ async function run(){
   try{
     const res=await post("/api/run",{query,mode},ctl.signal);if(!res.ok)throw 0;
     const reader=res.body.pipeThrough(new TextDecoderStream()).getReader();let buf="";
-    for(;;){const {value,done}=await reader.read();if(done)break;buf+=value;let i;while((i=buf.indexOf("\n"))>=0){handle(JSON.parse(buf.slice(0,i)));buf=buf.slice(i+1)}}
-  }catch(x){if(ctl.signal.aborted)return;showProblem({people:[],message:"The page lost contact with app.py. Check that it is still running, then try again."})}
-  drawTree();
+    for(;;){const {value,done}=await reader.read();if(done)break;buf+=value;let i;while((i=buf.indexOf("\n"))>=0){const e=JSON.parse(buf.slice(0,i));shown=false;handle(e);shown=true;buf=buf.slice(i+1)}}
+  }catch(x){if(ctl.signal.aborted)return;showProblem({people:[],message:shown?"The page lost contact with app.py. Check that it is still running, then try again.":BROKEN})}
+  try{drawTree()}catch(x){console.error(x);$("tree").replaceChildren(el("p","empty",BROKEN))}
   if(running===ctl){running=null;$("run").disabled=false;$("run").textContent="Run"}
 }
 

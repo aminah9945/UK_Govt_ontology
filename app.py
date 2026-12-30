@@ -5,7 +5,7 @@
 
 Runs on your own computer only. Problems you report are saved in issues.json next to this file.
 """
-import argparse, json, re, threading, time, uuid, webbrowser
+import argparse, json, os, re, sys, threading, time, uuid, webbrowser
 from collections import Counter
 from datetime import date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -375,7 +375,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply({"error": "Open this page as http://localhost"}, status=403)
         path = self.path.split("?")[0]
         if path == "/":
-            return self.reply((HERE / "web/index.html").read_bytes(), "text/html")
+            return self.reply(PAGE, "text/html")
         if path == "/api/start":
             examples = {f.stem.replace("_", " ").capitalize(): f.read_text(encoding="utf-8") for f in sorted((HERE / "queries").glob("*.rq"))}
             return self.reply({"snapshot": DATA.snapshot, "people": len(DATA.names), "facts": len(DATA.g), "sparql": examples, "issues": load_issues()})
@@ -444,15 +444,27 @@ class Handler(BaseHTTPRequestHandler):
             send({"type": "problem", "message": f"Something went wrong: {type(e).__name__}: {e}", "people": []})
 
 
+# Read once, so that after an update a running copy never serves a newer page than its own code.
+PAGE = (HERE / "web/index.html").read_bytes()
+
+
+class Server(ThreadingHTTPServer):
+    allow_reuse_address = os.name != "nt"     # on Windows, True would let two copies share one port
+
+
 def main():
     global DATA
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--no-browser", action="store_true", help="do not open a browser window")
     a = ap.parse_args()
+    try:
+        server = Server(("127.0.0.1", a.port), Handler)
+    except OSError:
+        sys.exit(f"Port {a.port} is already in use, probably by another copy of this app.\n"
+                 f"Close its window or press Ctrl+C there, or run: python app.py --port {a.port + 1}")
     print("Loading the data (about 10 seconds)...", flush=True)
     DATA = Data()
-    server = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
     url = f"http://localhost:{a.port}"
     print(f"Ready: {url}\nPress Ctrl+C to stop.", flush=True)
     if not a.no_browser:
